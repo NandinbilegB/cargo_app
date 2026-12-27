@@ -1,4 +1,3 @@
-// ignore_for_file: prefer_final_fields
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -129,6 +128,23 @@ class _ListScreenState extends State<ListScreen> {
             if (!admin)
               Text('Төлөх дүн: $total₮',
                   style: Theme.of(context).textTheme.headlineSmall),
+            if (admin) ...[
+              TextFormField(
+                  initialValue: query,
+                  decoration: const InputDecoration(
+                      labelText: 'Трак код эсвэл утсаар хайх'),
+                  onChanged: (v) => setState(() => query = v.trim())),
+              Wrap(spacing: 6, children: [
+                for (final st in ParcelStatus.values)
+                  FilterChip(
+                    label: Text('${st.label} '
+                        '${all.where((p) => _status(p) == st).length}'),
+                    selected: filter == st,
+                    onSelected: (on) =>
+                        setState(() => filter = on ? st : null),
+                  ),
+              ]),
+            ],
             const SizedBox(height: 12),
             if (shown.isEmpty) const Text('Тохирох ачаа алга'),
             for (final p in shown)
@@ -186,6 +202,33 @@ class DetailScreen extends StatelessWidget {
                 ]),
               ),
             ),
+            if (admin && canWeigh(st))
+              OutlinedButton(
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => FormDialog(
+                    fields: const {'Жин (кг)': ''},
+                    onSave: (v) async {
+                      final e = await s.repo.weigh(id, v[0]);
+                      if (e == null) s.changed();
+                      return e;
+                    },
+                  ),
+                ),
+                child: const Text('Жин бүртгэх'),
+              ),
+            if (admin && st.next != null)
+              FilledButton(
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final e = await s.repo.advance(id);
+                  if (e != null) {
+                    messenger.showSnackBar(SnackBar(content: Text(e)));
+                  }
+                  s.changed();
+                },
+                child: Text('${st.next!.label} болгох'),
+              ),
             if (!admin && canEdit(st)) ...[
               OutlinedButton(onPressed: () => _edit(context, p),
                   child: const Text('Засах')),

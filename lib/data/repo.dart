@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart';
@@ -82,7 +82,7 @@ class Repo {
         'JOIN users u ON u.id = p.owner_id '
         '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
         'ORDER BY p.id DESC',
-        [if (ownerId != null) ownerId, if (id != null) id]);
+        [?ownerId, ?id]);
   }
 
   Future<List<DbRow>> events(String id) => db.query('status_events',
@@ -120,4 +120,28 @@ class Repo {
       where: 'id = ? AND owner_id = ? AND status = ?',
       whereArgs: [id, ownerId, ParcelStatus.registered.name]);
 
+  Future<String?> weigh(String id, String input) async {
+    final kg = double.tryParse(input.replaceAll(',', '.'));
+    final error = validateWeight(kg);
+    if (error != null) return error;
+    final n = await db.update('parcels',
+        {'weight_kg': kg, 'price': priceFor(kg!)},
+        where: 'id = ? AND status = ?',
+        whereArgs: [id, ParcelStatus.warehoused.name]);
+    return n == 1 ? null : 'Зөвхөн агуулахад ирсэн ачааг жинлэнэ';
+  }
+
+  Future<String?> advance(String id) => db.transaction((t) async {
+        final p = (await t.query('parcels', where: 'id = ?',
+            whereArgs: [id])).first;
+        final from = ParcelStatus.values.byName(p['status'] as String);
+        final to = from.next;
+        if (to == null) return 'Олгосон ачаа';
+        final error = checkAdvance(from, to, p['weight_kg'] as double?);
+        if (error != null) return error;
+        await t.update('parcels', {'status': to.name},
+            where: 'id = ?', whereArgs: [id]);
+        await _log(t, id, to);
+        return null;
+      });
 }
