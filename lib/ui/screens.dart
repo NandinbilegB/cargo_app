@@ -1,8 +1,16 @@
+// ignore_for_file: prefer_final_fields
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../data/repo.dart';
 import '../domain/rules.dart';
+import '../domain/status.dart';
 import '../session.dart';
+import 'parcel_ticket.dart';
+import 'widgets.dart';
+
+ParcelStatus _status(DbRow p) =>
+    ParcelStatus.values.byName(p['status'] as String);
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key, required this.register});
@@ -59,20 +67,153 @@ class _AuthScreenState extends State<AuthScreen> {
       );
 }
 
-class ListScreen extends StatelessWidget {
+Future<void> _edit(BuildContext context, [DbRow? p]) {
+  final s = context.read<Session>();
+  return showDialog(
+    context: context,
+    builder: (_) => FormDialog(
+      fields: {
+        'Трак код': '${p?['track'] ?? ''}',
+        'Барааны тайлбар': '${p?['description'] ?? ''}',
+      },
+      onSave: (v) async {
+        final e = await s.repo.save(
+            s.user!['id'] as String, v[0], v[1], p?['id'] as String?);
+        if (e == null) s.changed();
+        return e;
+      },
+    ),
+  );
+}
+
+class ListScreen extends StatefulWidget {
   const ListScreen({super.key});
+
+  @override
+  State<ListScreen> createState() => _ListScreenState();
+}
+
+class _ListScreenState extends State<ListScreen> {
+  String query = '';
+  ParcelStatus? filter;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Session>();
+    if (s.user == null) return const SizedBox();
+    final admin = s.role == Role.admin;
     return Scaffold(
       appBar: AppBar(
-        title: Text(s.role == Role.admin ? 'Админ' : 'Миний ачаа'),
+        title: Text(admin ? 'Бүх ачаа' : 'Миний ачаа'),
         actions: [
-          IconButton(onPressed: s.logout, icon: const Icon(Icons.logout)),
+          IconButton(onPressed: s.logout, tooltip: 'Гарах',
+              icon: const Icon(Icons.logout)),
         ],
       ),
-      body: Center(child: Text('Сайн байна уу, ${s.user?['name'] ?? ''}')),
+      floatingActionButton: admin
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _edit(context),
+              label: const Text('Ачаа нэмэх')),
+      body: Load<DbRow>(
+        future: s.repo.parcels(ownerId: admin ? null : s.user!['id'] as String),
+        builder: (all) {
+          final q = query.toUpperCase();
+          final shown = all.where((p) =>
+              (filter == null || _status(p) == filter) &&
+              ('${p['track']}'.contains(q) || '${p['phone']}'.contains(q)));
+          final total = all
+              .where((p) => _status(p) != ParcelStatus.delivered)
+              .fold(0, (sum, p) => sum + ((p['price'] as int?) ?? 0));
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            if (!admin)
+              Text('Төлөх дүн: $total₮',
+                  style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 12),
+            if (shown.isEmpty) const Text('Тохирох ачаа алга'),
+            for (final p in shown)
+              InkWell(
+                onTap: () => context
+                    .go('${admin ? '/admin' : '/home'}/p/${p['id']}'),
+                child: ParcelTicket(
+                    track: '${p['track']}',
+                    title: admin
+                        ? '${p['description']}, ${p['name']} ${p['phone']}'
+                        : '${p['description']}',
+                    status: _status(p),
+                    price: p['price'] as int?),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+class DetailScreen extends StatelessWidget {
+  const DetailScreen(this.id, {super.key});
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<Session>();
+    if (s.user == null) return const SizedBox();
+    final admin = s.role == Role.admin;
+    final uid = s.user!['id'] as String;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Дэлгэрэнгүй')),
+      body: Load<DbRow>(
+        future: s.repo.parcels(ownerId: admin ? null : uid, id: id),
+        builder: (rows) {
+          final p = rows.first;
+          final st = _status(p);
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            ParcelTicket(track: '${p['track']}', title: '${p['description']}',
+                status: st, price: p['price'] as int?),
+            Text('Жин: ${p['weight_kg'] ?? '-'} кг'),
+            SizedBox(
+              height: 220,
+              child: Load<DbRow>(
+                future: s.repo.events(id),
+                builder: (events) => ListView(children: [
+                  for (final e in events)
+                    ListTile(
+                      title: Text(
+                          ParcelStatus.values.byName('${e['status']}').label),
+                      subtitle: Text('${e['created_at']}'.substring(0, 16)
+                          .replaceFirst('T', ' ')),
+                    ),
+                ]),
+              ),
+            ),
+            if (!admin && canEdit(st)) ...[
+              OutlinedButton(onPressed: () => _edit(context, p),
+                  child: const Text('Засах')),
+              TextButton(
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Ачааг устгах уу?'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(c, false),
+                            child: const Text('Болих')),
+                        TextButton(onPressed: () => Navigator.pop(c, true),
+                            child: const Text('Устгах')),
+                      ],
+                    ),
+                  );
+                  if (ok != true || !context.mounted) return;
+                  context.go('/home');
+                  await s.repo.delete(id, uid);
+                  s.changed();
+                },
+                child: const Text('Устгах'),
+              ),
+            ],
+          ]);
+        },
+      ),
     );
   }
 }

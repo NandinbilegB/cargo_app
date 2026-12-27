@@ -23,7 +23,10 @@ Future<void> main() async {
       GoRoute(path: '/register',
           builder: (context, state) => const AuthScreen(register: true)),
       for (final home in ['/home', '/admin'])
-        GoRoute(path: home, builder: (context, state) => const ListScreen()),
+        GoRoute(path: home, builder: (context, state) => const ListScreen(), routes: [
+          GoRoute(path: 'p/:id',
+              builder: (_, s) => DetailScreen(s.pathParameters['id']!)),
+        ]),
     ],
   );
   runApp(ChangeNotifierProvider.value(

@@ -1,9 +1,10 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../domain/rules.dart';
+import '../domain/status.dart';
 import 'schema.dart';
 
 typedef DbRow = Map<String, Object?>;
@@ -24,6 +25,10 @@ DbRow _user(String name, String phone, String password, Role role) {
   return {'id': '$phone-${_newId()}', 'name': name, 'phone': phone,
     'role': role.name, 'salt': salt, 'hash': _hash(password, salt)};
 }
+
+Future<void> _log(Transaction t, String id, ParcelStatus s) =>
+    t.insert('status_events', {'parcel_id': id, 'status': s.name,
+      'created_at': DateTime.now().toIso8601String()});
 
 class Repo {
   Repo(this.db);
@@ -66,5 +71,53 @@ class Repo {
     final u = await userBy('phone', phone);
     return u != null && u['hash'] == _hash(pass, u['salt'] as String) ? u : null;
   }
+
+  Future<List<DbRow>> parcels({String? ownerId, String? id}) {
+    final where = [
+      if (ownerId != null) 'p.owner_id = ?',
+      if (id != null) 'p.id = ?',
+    ];
+    return db.rawQuery(
+        'SELECT p.*, u.name, u.phone FROM parcels p '
+        'JOIN users u ON u.id = p.owner_id '
+        '${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
+        'ORDER BY p.id DESC',
+        [if (ownerId != null) ownerId, if (id != null) id]);
+  }
+
+  Future<List<DbRow>> events(String id) => db.query('status_events',
+      where: 'parcel_id = ?', whereArgs: [id], orderBy: 'id');
+
+  /// id == null бол шинээр нэмнэ, үгүй бол засна.
+  Future<String?> save(
+      String ownerId, String track, String description, String? id) async {
+    final error = validateTrack(track) ??
+        (description.trim().isEmpty ? 'Тайлбар оруулна уу' : null);
+    if (error != null) return error;
+    final data = <String, Object?>{'track': normalizeTrack(track),
+      'description': description.trim()};
+    try {
+      if (id != null) {
+        final n = await db.update('parcels', data,
+            where: 'id = ? AND owner_id = ? AND status = ?',
+            whereArgs: [id, ownerId, ParcelStatus.registered.name]);
+        return n == 1 ? null : 'Засах боломжгүй';
+      }
+      await db.transaction((t) async {
+        final newId = _newId();
+        await t.insert('parcels', {...data, 'id': newId, 'owner_id': ownerId,
+          'status': ParcelStatus.registered.name});
+        await _log(t, newId, ParcelStatus.registered);
+      });
+      return null;
+    } on DatabaseException catch (e) {
+      if (e.isUniqueConstraintError()) return 'Трак код бүртгэлтэй байна';
+      rethrow;
+    }
+  }
+
+  Future<void> delete(String id, String ownerId) => db.delete('parcels',
+      where: 'id = ? AND owner_id = ? AND status = ?',
+      whereArgs: [id, ownerId, ParcelStatus.registered.name]);
 
 }
