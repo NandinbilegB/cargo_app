@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../domain/status.dart';
 
 const ink = Color(0xFF17324D);

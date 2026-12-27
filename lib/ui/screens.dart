@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../data/repo.dart';
@@ -105,6 +105,8 @@ class _ListScreenState extends State<ListScreen> {
       appBar: AppBar(
         title: Text(admin ? 'Бүх ачаа' : 'Миний ачаа'),
         actions: [
+          IconButton(onPressed: s.changed, tooltip: 'Шинэчлэх',
+              icon: const Icon(Icons.refresh)),
           IconButton(onPressed: s.logout, tooltip: 'Гарах',
               icon: const Icon(Icons.logout)),
         ],
@@ -115,7 +117,9 @@ class _ListScreenState extends State<ListScreen> {
               onPressed: () => _edit(context),
               label: const Text('Ачаа нэмэх')),
       body: Load<DbRow>(
-        future: s.repo.parcels(ownerId: admin ? null : s.user!['id'] as String),
+        version: s.version,
+        load: () => s.repo
+            .parcels(ownerId: admin ? null : s.user!['id'] as String),
         builder: (all) {
           final q = query.toUpperCase();
           final shown = all.where((p) =>
@@ -178,30 +182,30 @@ class DetailScreen extends StatelessWidget {
     final uid = s.user!['id'] as String;
     return Scaffold(
       appBar: AppBar(title: const Text('Дэлгэрэнгүй')),
-      body: Load<DbRow>(
-        future: s.repo.parcels(ownerId: admin ? null : uid, id: id),
-        builder: (rows) {
-          final p = rows.first;
+      body: Load<(DbRow, List<DbRow>)>(
+        version: s.version,
+        load: () async {
+          final rows =
+              await s.repo.parcels(ownerId: admin ? null : uid, id: id);
+          if (rows.isEmpty) return [];
+          return [(rows.first, await s.repo.events(id))];
+        },
+        builder: (data) {
+          final (p, events) = data.first;
           final st = _status(p);
           return ListView(padding: const EdgeInsets.all(16), children: [
             ParcelTicket(track: '${p['track']}', title: '${p['description']}',
                 status: st, price: p['price'] as int?),
+            if (admin) Text('Эзэн: ${p['name']}, ${p['phone']}'),
             Text('Жин: ${p['weight_kg'] ?? '-'} кг'),
-            SizedBox(
-              height: 220,
-              child: Load<DbRow>(
-                future: s.repo.events(id),
-                builder: (events) => ListView(children: [
-                  for (final e in events)
-                    ListTile(
-                      title: Text(
-                          ParcelStatus.values.byName('${e['status']}').label),
-                      subtitle: Text('${e['created_at']}'.substring(0, 16)
-                          .replaceFirst('T', ' ')),
-                    ),
-                ]),
+            for (final e in events)
+              ListTile(
+                title:
+                    Text(ParcelStatus.values.byName('${e['status']}').label),
+                subtitle: Text('${e['created_at']}'
+                    .substring(0, 16)
+                    .replaceFirst('T', ' ')),
               ),
-            ),
             if (admin && canWeigh(st))
               OutlinedButton(
                 onPressed: () => showDialog(
@@ -221,7 +225,7 @@ class DetailScreen extends StatelessWidget {
               FilledButton(
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
-                  final e = await s.repo.advance(id);
+                  final e = await s.repo.advance(id, st);
                   if (e != null) {
                     messenger.showSnackBar(SnackBar(content: Text(e)));
                   }
@@ -247,8 +251,14 @@ class DetailScreen extends StatelessWidget {
                     ),
                   );
                   if (ok != true || !context.mounted) return;
-                  context.go('/home');
-                  await s.repo.delete(id, uid);
+                  final messenger = ScaffoldMessenger.of(context);
+                  final router = GoRouter.of(context);
+                  final e = await s.repo.delete(id);
+                  if (e != null) {
+                    messenger.showSnackBar(SnackBar(content: Text(e)));
+                    return;
+                  }
+                  router.go('/home');
                   s.changed();
                 },
                 child: const Text('Устгах'),

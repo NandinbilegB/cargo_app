@@ -1,17 +1,19 @@
-import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'data/repo.dart';
 import 'domain/rules.dart';
+import 'firebase_options.dart';
 import 'session.dart';
 import 'ui/parcel_ticket.dart';
 import 'ui/screens.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final session =
-      Session(await Repo.open(), await SharedPreferences.getInstance());
+  await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform);
+  final session = Session(await Repo.open());
   await session.restore();
   final router = GoRouter(
     initialLocation: '/login',

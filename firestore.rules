@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() {
+      return get(/databases/$(db)/documents/users/$(request.auth.uid)).data;
+    }
+    function isAdmin() { return signedIn() && me().role == 'admin'; }
+    function mine() {
+      return signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function parcel(id) { return /databases/$(db)/documents/parcels/$(id); }
+    function track(code) { return /databases/$(db)/documents/tracks/$(code); }
+    function indexed(id) {
+      return getAfter(track(request.resource.data.track)).data.parcelId == id;
+    }
+    function described() {
+      return request.resource.data.description is string
+        && request.resource.data.description.size() > 0;
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // Аппаас зөвхөн 'user' үүснэ. Админыг Console-оос нэмнэ.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'role'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.phone.matches('^[6-9][0-9]{7}$')
+        && request.resource.data.role == 'user'
+        && request.auth.token.email == request.resource.data.phone + '@cargo.app';
+    }
+
+    // Трак кодын давхардлыг хаах индекс.
+    match /tracks/{code} {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && code.matches('^[A-Z0-9]{8,20}$')
+        && getAfter(parcel(request.resource.data.parcelId)).data.ownerId
+          == request.auth.uid
+        && getAfter(parcel(request.resource.data.parcelId)).data.track == code;
+      // Ачаа нь устсан эсвэл кодоо сольсон үед л индексийг устгана.
+      allow delete: if mine()
+        && (!existsAfter(parcel(resource.data.parcelId))
+          || getAfter(parcel(resource.data.parcelId)).data.track != code);
+    }
+
+    match /parcels/{id} {
+      allow read: if isAdmin() || mine();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['track', 'description',
+          'ownerId', 'name', 'phone', 'status', 'weightKg', 'price', 'history'])
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.name == me().name
+        && request.resource.data.phone == me().phone
+        && described()
+        && request.resource.data.status == 'registered'
+        && request.resource.data.weightKg == null
+        && request.resource.data.price == null
+        && request.resource.data.history.size() == 1
+        && request.resource.data.history[0].status == 'registered'
+        && indexed(id);
+      allow delete: if mine() && resource.data.status == 'registered'
+        && !existsAfter(track(resource.data.track));
+
+      // Эзэн: зөвхөн 'registered' үед трак код, тайлбар.
+      allow update: if mine() && resource.data.status == 'registered'
+        && changed().hasOnly(['track', 'description'])
+        && described() && indexed(id)
+        && (request.resource.data.track == resource.data.track
+          || !existsAfter(track(resource.data.track)));
+      // Админ: жин, үнэ.
+      allow update: if isAdmin() && resource.data.status == 'warehoused'
+        && changed().hasOnly(['weightKg', 'price'])
+        && request.resource.data.weightKg is number
+        && request.resource.data.weightKg > 0
+        && request.resource.data.weightKg <= 1000
+        && request.resource.data.price is int
+        && request.resource.data.price >= 3000;
+      // Админ: төлөв нэг алхам урагш, түүхэнд нэг мөр нэмнэ.
+      allow update: if isAdmin()
+        && changed().hasOnly(['status', 'history'])
+        && request.resource.data.status == {'registered': 'warehoused',
+          'warehoused': 'shipping', 'shipping': 'arrived',
+          'arrived': 'delivered'}[resource.data.status]
+        && (request.resource.data.status != 'shipping'
+          || resource.data.weightKg != null)
+        && request.resource.data.history.size()
+          == resource.data.history.size() + 1
+        && request.resource.data.history[0:resource.data.history.size()]
+          == resource.data.history
+        && request.resource.data.history[resource.data.history.size()].status
+          == request.resource.data.status;
+    }
+  }
+}

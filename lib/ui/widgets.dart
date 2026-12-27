@@ -1,17 +1,45 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Ачаалж буй, алдаа, хоосон, өгөгдөлтэй төлөв.
-class Load<T> extends StatelessWidget {
-  const Load({super.key, required this.future, required this.builder});
-  final Future<List<T>> future;
+/// [version] өөрчлөгдөхөд л дахин уншина.
+class Load<T> extends StatefulWidget {
+  const Load({super.key, required this.version, required this.load,
+      required this.builder});
+  final int version;
+  final Future<List<T>> Function() load;
   final Widget Function(List<T>) builder;
+
+  @override
+  State<Load<T>> createState() => _LoadState<T>();
+}
+
+class _LoadState<T> extends State<Load<T>> {
+  late Future<List<T>> future = widget.load();
+
+  @override
+  void didUpdateWidget(Load<T> old) {
+    super.didUpdateWidget(old);
+    if (old.version != widget.version) future = widget.load();
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<T>>(
         future: future,
         builder: (_, s) {
           if (s.hasError) {
-            return const Center(child: Text('Уншиж чадсангүй. Дахин нээнэ үү.'));
+            return Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('Уншиж чадсангүй.'),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      future = widget.load();
+                    });
+                  },
+                  child: const Text('Дахин оролдох'),
+                ),
+              ]),
+            );
           }
           if (!s.hasData) {
             return const Center(child: CircularProgressIndicator());
@@ -19,7 +47,7 @@ class Load<T> extends StatelessWidget {
           if (s.data!.isEmpty) {
             return const Center(child: Text('Одоогоор ачаа алга'));
           }
-          return builder(s.data!);
+          return widget.builder(s.data!);
         },
       );
 }
