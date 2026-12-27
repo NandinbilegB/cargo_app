@@ -1,27 +1,37 @@
 import 'package:flutter/material.dart';
-import 'domain/status.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'data/repo.dart';
+import 'domain/rules.dart';
+import 'session.dart';
 import 'ui/parcel_ticket.dart';
+import 'ui/screens.dart';
 
-void main() => runApp(const CargoApp());
-
-/// 1-р өдөр: загварын урьдчилсан дэлгэц (жишээ өгөгдөлтэй).
-class CargoApp extends StatelessWidget {
-  const CargoApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final session =
+      Session(await Repo.open(), await SharedPreferences.getInstance());
+  await session.restore();
+  final router = GoRouter(
+    initialLocation: '/login',
+    refreshListenable: session,
+    redirect: (_, state) => redirectFor(session.role, state.uri.path),
+    routes: [
+      GoRoute(path: '/login',
+          builder: (context, state) => const AuthScreen(register: false)),
+      GoRoute(path: '/register',
+          builder: (context, state) => const AuthScreen(register: true)),
+      for (final home in ['/home', '/admin'])
+        GoRoute(path: home, builder: (context, state) => const ListScreen()),
+    ],
+  );
+  runApp(ChangeNotifierProvider.value(
+    value: session,
+    child: MaterialApp.router(
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: ink, scaffoldBackgroundColor: mist),
-      home: Scaffold(
-        appBar: AppBar(title: const Text('Миний ачаа'), backgroundColor: mist),
-        body: ListView(padding: const EdgeInsets.all(16), children: const [
-          ParcelTicket(track: 'LP00482913CN', title: 'Гутал',
-              status: ParcelStatus.shipping, price: 6250),
-          ParcelTicket(track: 'YT75120044', title: 'Чихэвч',
-              status: ParcelStatus.registered),
-        ]),
-      ),
-    );
-  }
+      routerConfig: router,
+    ),
+  ));
 }

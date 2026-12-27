@@ -1,5 +1,5 @@
-/// Өөрийн оюутны кодын сүүлийн цифрээр солино.
-const studentDigit = 0;
+﻿/// Өөрийн оюутны кодын сүүлийн цифрээр солино.
+const studentDigit = 6;
 const tariffPerKg = 2500 + 100 * studentDigit;
 const minPrice = 3000;
 

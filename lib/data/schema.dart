@@ -1,10 +1,12 @@
-/// SQLite хүснэгтүүд. Нууц үгийг Firebase Auth хариуцах тул энд хадгалахгүй.
+/// SQLite хүснэгтүүд. Нууц үгийг зөвхөн salt + hash хэлбэрээр хадгална.
 const schema = [
   '''CREATE TABLE users(
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     phone TEXT NOT NULL UNIQUE,
-    role TEXT NOT NULL CHECK(role IN ('user','admin')))''',
+    role TEXT NOT NULL CHECK(role IN ('user','admin')),
+    salt TEXT NOT NULL,
+    hash TEXT NOT NULL)''',
   '''CREATE TABLE parcels(
     id TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL REFERENCES users(id),
